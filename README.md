@@ -2,13 +2,38 @@
 
 Windows 原生 OBS 外掛原型。目標是在 OBS 內讓 Twitch、YouTube、KICK 監看面板自動靜音並選取最低畫質。使用時只需開啟 OBS，不需要 Node.js、WebSocket 或遠端除錯連接埠。尚未安裝到日常使用的 OBS。
 
+## 設定面板
+
+在 OBS 選擇「工具 → 瀏覽器面板管理」。每個自訂 HTTPS 面板可獨立開啟自動靜音，Twitch、YouTube、KICK 主站面板也能選擇最低畫質。將滑鼠移到面板名稱上可查看設定的主機名稱。
+
+- 第一次使用時，標題與對應平台名稱完全相符的主站面板預設啟用兩項功能，其他面板預設保持原狀。
+- 「套用」立即儲存並生效。「確定」儲存後關閉。「取消」放棄尚未套用的變更。
+- 設定存於 OBS 外掛設定目錄的 dock-manager/docks.ini，以面板 UUID 和主機名稱識別。儲存後可在同一主機改名，刪除重建面板或更換主機則需重新確認設定。新增的面板若未出現，請先讓 OBS 儲存自訂面板設定並重新啟動。
+- 關閉功能時不會主動解除靜音或還原畫質。重新啟用時只對已在播放的元素補套用新開啟的功能。
+
+## 初始化時機
+
+兩項功能共用主文件上的一個 `playing` 事件監聽器。每個面板以兩個 WeakSet 分別記錄已處理靜音及已嘗試選擇畫質的元素。
+
+| 情況 | 行為 |
+|---|---|
+| 腳本載入時已經播放 | 補處理一次，暫停或尚未就緒的元素等待播放 |
+| 新播放器首次播放 | 依設定靜音，影片另可選最低畫質 |
+| 同一播放器暫停、緩衝、恢復或手動調整 | 保留手動設定，不再開啟畫質選單 |
+| 替換播放器或重新載入文件 | 新元素首次播放時重新初始化 |
+| OBS 開始串流 | 清空紀錄並取消舊工作，等待下一次 `playing` |
+| OBS 停止串流 | 不修改播放狀態，下次開始串流時才重置 |
+
+開台事件不會辨識平台直播內容。若預告片先恢復播放，可能用掉該元素的初始化機會。若平台沿用同一元素無縫切換、沒有再發出 `playing`，外掛也不會主動重設。
+
 ## 可行性與限制
 
 - 在 Windows 10 x64、OBS 33.0.3、Qt 6.11.1、obs-browser 2.27.6 的獨立可攜版測試。外掛透過 Qt 找到有 uuid 的 BrowserDock，確認子元件繼承 QCefWidget 後呼叫 executeJavaScript。未改動 OBS 的瀏覽器來源、音軌或 Windows 混音器。
-- 只接受面板標題 Twitch、YouTube、KICK，區分大小寫。頁面必須是對應的 HTTPS 主站或 www 網域。這是標題與網域比對，未綁定個別頻道。若在該面板瀏覽同站其他頻道，規則仍會生效。
-- 以每秒檢查補上重新載入後的腳本。未覆蓋既有面板的 startup script。啟動到首次注入可能短暫有聲，測試中確實觀察到 muted 初值為 false。只處理主文件的 HTML audio/video，無法保證 Web Audio、跨來源 iframe 或 Chromium 整個分頁都靜音。
-- 播放時透過選單選擇最小數字解析度，排除自動和僅音訊。若無法找到選項，約 15 秒後再試。播放器控制列可能短暫顯示。網站可能記住畫質偏好。廣告、語系和播放器版面更新皆可能影響結果。
-- 依賴非穩定的瀏覽器介面和 Qt 元件結構。外掛檢查 OBS 和 Qt 版本，建置時校驗標頭。更換 obs-browser 二進位檔仍需重測。尚無設定介面。
+- 監看面板接受同平台的 HTTPS 主站與 www 網域，其他面板只接受設定的 HTTPS 主機名稱。若在該面板瀏覽同站其他頻道，規則仍會生效。
+- 由 OBS 載入完成、設定檔切換、Qt 新增面板及使用者套用設定觸發。相同設定不重複注入。CEF 在主文件載入完成時透過 setStartupScript 套用腳本，已經開啟的文件會立即執行一次。OBS 33 的 Twitch 後台 referrer 設定會一併加入。此介面沒有讀取其他外掛啟動腳本的方法，若其他外掛也寫入同一個面板的啟動腳本，後寫入的可能覆蓋前者。
+- 僅處理主文件的 HTML audio/video。開始播放至初始化前可能短暫有聲，Web Audio 與跨來源 iframe 也不在保證範圍。
+- 沒有週期性輪詢或常駐 DOM 觀察器。只在選單操作期間短暫監聽 DOM，每步最多等待 1.5 秒，解析度清單出現後再等 180 毫秒。只選數字解析度，排除自動及僅音訊。逾時後不會在同一播放器的緩衝恢復時重試，必要時可重新啟用最低畫質。
+- 依賴非穩定的瀏覽器介面和 Qt 元件結構。外掛檢查 OBS 和 Qt 版本，建置時校驗標頭。更換 obs-browser 二進位檔仍需重測。
 - [對應的面板介面](https://github.com/obsproject/obs-browser/blob/08a0ada1d77b7003735823ff07cf1be1fb427ac1/panel/browser-panel.hpp)只有腳本執行等方法。原生右鍵靜音由 [CEF 用戶端](https://github.com/obsproject/obs-browser/blob/08a0ada1d77b7003735823ff07cf1be1fb427ac1/panel/browser-panel-client.cpp) 實作。若要求從第一個取樣起完全無聲，需要另外驗證更早的靜音控制。
 
 ## 建置
@@ -18,11 +43,17 @@ Windows 原生 OBS 外掛原型。目標是在 OBS 內讓 Twitch、YouTube、KIC
 ```powershell
 ./build.ps1 -ObsSdk $sdk -QtRoot $qt -SimdeInclude $include
 node tests/scope.cjs
+node tests/settings.cjs
+node tests/events.cjs
 ```
 
 可用 -CMake 指定 cmake.exe。未提供 -PanelInclude 時會從 OBS GitHub 下載鎖定版本的標頭並以 SHA-256 比對。一般版輸出為 build/lab-OFF/Release/dock-manager.dll。請先在獨立的可攜版 OBS 測試，將 DLL 放到其 obs-plugins/64bit，關閉 OBS 後移除該 DLL 即可停用。
 
 ## 隔離整合測試
+
+模擬頁會在同一播放器取消靜音、切回 720p 並暫停後繼續，確認選單只開啟一次。另可讓測試伺服器和測試版 OBS 同時繼承 DOCK_TEST_STREAM=1，第 13 秒直接呼叫外掛的串流開始事件處理函式，不發起直播。驗證重置當下仍保持手動設定，再次播放時才重新初始化一次。
+
+若要加測設定視窗，讓下方測試伺服器及測試版 OBS 都繼承環境變數 DOCK_TEST_SETTINGS=1。此模式採用暫存設定。第 16 秒會自動開啟設定視窗，對 Control 套用靜音，再取消尚未儲存的反向操作。測試結束前須觀察到 Control 維持 720p 並轉為靜音。下表記錄操作設定前的狀態。
 
 1. 使用相同建置指令加上 -Lab。只把 build/lab-ON/Release/dock-manager.dll 放入獨立測試版 OBS 的 obs-plugins/64bit。測試版會顯示三個目標面板並只允許本機測試網域。
 2. 在測試版建立並顯示四個自訂面板，標題依序為 Twitch、YouTube、KICK、Control。網址為 http://127.0.0.1:49377/ 加上對應標題。關閉測試版以保留版面。

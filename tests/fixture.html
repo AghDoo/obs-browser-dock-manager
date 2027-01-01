@@ -37,11 +37,21 @@ gearButton.onclick=()=>{
   });
 };
 let last='';
+let gearClicks=0;
+gearButton.addEventListener('click',()=>gearClicks++);
+function report(text) { fetch(location.pathname+'?report='+encodeURIComponent(text)); }
 setInterval(()=>{
   const value=[phase,video.muted,video.videoHeight].join('-');
   if(!video.paused && last!==value){last=value;fetch(location.pathname+'?report='+value)}
 },220);
 if(phase===0) {
+  setTimeout(()=>{
+    video.muted=false;
+    resize(720);
+    video.pause();
+    video.play();
+  },2300);
+  setTimeout(()=>report('manual-'+video.muted+'-'+video.videoHeight+'-'+gearClicks),3700);
   setTimeout(()=>{
     phase=1;
     const fresh=video.cloneNode(false);
@@ -50,5 +60,13 @@ if(phase===0) {
     start();
   },4200);
   setTimeout(()=>location.replace(location.pathname+'?reload=1'),8500);
+} else if (site!=='Control' && document.documentElement.dataset.stream) {
+  setTimeout(()=>{ video.muted=false; resize(720); },2400);
+  setTimeout(()=>{
+    report('before-'+video.muted+'-'+video.videoHeight+'-'+gearClicks);
+    video.pause();
+    video.play();
+  },7000);
+  setTimeout(()=>report('after-'+video.muted+'-'+video.videoHeight+'-'+gearClicks),10000);
 }
 </script>
