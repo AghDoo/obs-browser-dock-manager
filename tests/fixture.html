@@ -1,0 +1,54 @@
+<!doctype html><meta charset="utf-8">
+<div id="injected-channel-player"><video autoplay playsinline width="240"></video><button id="gear">設定</button></div>
+<div class="ytp-settings-menu" id="menu"></div>
+<script>
+const site = location.pathname.slice(1);
+const gearButton = document.querySelector('#gear');
+if(site==='YouTube') gearButton.className='ytp-settings-button';
+if(site==='Twitch') gearButton.dataset.aTarget='player-settings-button';
+if(site==='KICK') gearButton.setAttribute('aria-label','設定');
+const menuBox = document.querySelector('#menu');
+const canvas = document.createElement('canvas');
+const ctx = canvas.getContext('2d');
+let phase = location.search ? 2 : 0;
+let video = document.querySelector('video');
+function resize(h) { canvas.width=Math.round(h*16/9); canvas.height=h; }
+function start() {
+  resize(720);
+  video.srcObject=canvas.captureStream(5);
+  video.play().catch(()=>{});
+}
+start();
+setInterval(()=>ctx.fillRect(0,0,canvas.width,canvas.height),140);
+function button(text,action) {
+  const b=document.createElement('button');
+  b.textContent=text;
+  b.onclick=action;
+  menuBox.append(b);
+}
+gearButton.onclick=()=>{
+  menuBox.replaceChildren();
+  button(site==='Twitch'?'品質':site==='KICK'?'質量':'畫質',()=>{
+    menuBox.replaceChildren();
+    for(const h of [720, {Twitch:360,YouTube:144,KICK:160}[site] || 144,480])
+      button(h+'p',()=>{resize(h);menuBox.replaceChildren()});
+    button('自動',()=>resize(720));
+    button('僅音訊',()=>resize(0));
+  });
+};
+let last='';
+setInterval(()=>{
+  const value=[phase,video.muted,video.videoHeight].join('-');
+  if(!video.paused && last!==value){last=value;fetch(location.pathname+'?report='+value)}
+},220);
+if(phase===0) {
+  setTimeout(()=>{
+    phase=1;
+    const fresh=video.cloneNode(false);
+    video.replaceWith(fresh);
+    video=fresh;
+    start();
+  },4200);
+  setTimeout(()=>location.replace(location.pathname+'?reload=1'),8500);
+}
+</script>

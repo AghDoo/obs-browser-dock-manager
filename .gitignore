@@ -1,0 +1,6 @@
+/build*/
+/.deps/
+*.user
+*.dll
+*.pdb
+*.zip
