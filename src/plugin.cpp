@@ -223,7 +223,7 @@ void showSettings(void *)
                 row.mute->setChecked(true);
                 buttons->button(QDialogButtonBox::Apply)->click();
                 row.mute->setChecked(false);
-                blog(LOG_INFO, "[dock-manager] 測試面板數 %d，對照組畫質選項 %d",
+                blog(LOG_INFO, "[obs-browser-dock-manager] 測試面板數 %d，對照組畫質選項 %d",
                      int(rows.size()), row.lowest->isEnabled());
             }
             buttons->button(QDialogButtonBox::Cancel)->click();
@@ -248,7 +248,7 @@ void eventHandler(obs_frontend_event event, void *)
         if (qEnvironmentVariableIsSet("DOCK_TEST_AUTOCLOSE"))
             QTimer::singleShot(22000, controller, [] { mainWindow()->close(); });
 #endif
-        blog(LOG_INFO, "[dock-manager] 已註冊面板事件");
+        blog(LOG_INFO, "[obs-browser-dock-manager] 已註冊面板事件");
     } else if (event == OBS_FRONTEND_EVENT_STREAMING_STARTED && controller) {
         QMetaObject::invokeMethod(controller, resetPlayers, Qt::QueuedConnection);
     } else if (event == OBS_FRONTEND_EVENT_PROFILE_CHANGED && controller) {
@@ -263,7 +263,7 @@ bool obs_module_load()
 {
     if (QString::fromUtf8(obs_get_version_string()).section('-', 0, 0) != "33.0.3" ||
         QString::fromLatin1(qVersion()) != "6.11.1") {
-        blog(LOG_WARNING, "[dock-manager] 未驗證的 OBS 或 Qt 版本，略過載入");
+        blog(LOG_WARNING, "[obs-browser-dock-manager] 未驗證的 OBS 或 Qt 版本，略過載入");
         return false;
     }
     obs_frontend_add_tools_menu_item("瀏覽器面板管理", showSettings, nullptr);

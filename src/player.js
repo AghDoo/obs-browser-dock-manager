@@ -138,7 +138,7 @@
     queue = queue.then(() => {
       if (!active || session !== generation || !media.isConnected || media.paused) return;
       return selectLowest(media, session);
-    }).catch(() => console.warn('[dock-manager] 最低畫質初始化失敗'));
+    }).catch(() => console.warn('[obs-browser-dock-manager] 最低畫質初始化失敗'));
   }
 
   window.__obsDockManager = {platform, reset, update, stop};

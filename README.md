@@ -1,6 +1,19 @@
 # OBS Browser Dock Manager
 
-Windows 原生 OBS 外掛原型。目標是在 OBS 內讓 Twitch、YouTube、KICK 監看面板自動靜音並選取最低畫質。使用時只需開啟 OBS，不需要 Node.js、WebSocket 或遠端除錯連接埠。尚未安裝到日常使用的 OBS。
+Windows 原生 OBS 外掛原型。目標是在 OBS 內讓 Twitch、YouTube、KICK 監看面板自動靜音並選取最低畫質。使用時只需開啟 OBS，不需要 Node.js、WebSocket 或遠端除錯連接埠。
+
+## Windows x64 安裝
+
+目前限定 OBS 33.0.3、Qt 6.11.1。依照 [OBS Windows 外掛新格式](https://obsproject.com/kb/legacy-plugin-developer-info)，關閉 OBS 後解壓縮 `obs-browser-dock-manager-<版本>-windows-x64.zip`，把整個 `obs-browser-dock-manager` 資料夾複製到下列位置。
+
+| 模式 | 完整 DLL 路徑 |
+|---|---|
+| 一般安裝 | `C:\ProgramData\obs-studio\plugins\obs-browser-dock-manager\obs-browser-dock-manager.dll` |
+| 可攜版 | `<OBS 根目錄>\plugins\obs-browser-dock-manager\obs-browser-dock-manager.dll` |
+
+DLL 直接放在同名資料夾中，JavaScript 已內嵌，不需要 bin/64bit 或額外的 data 目錄。重新啟動 OBS 後檢查「工具 → 瀏覽器面板管理」。要移除時，先關閉 OBS 再移除該外掛資料夾。
+
+若曾手動安裝舊原型，請先將舊的 `dock-manager.dll` 移出外掛搜尋路徑，避免兩個不同名稱的模組同時載入。若要保留偏好，關閉 OBS 後將設定目錄下的 `plugin_config/dock-manager/docks.ini` 複製到 `plugin_config/obs-browser-dock-manager/docks.ini`，請先備份現有設定。
 
 ## 設定面板
 
@@ -8,7 +21,7 @@ Windows 原生 OBS 外掛原型。目標是在 OBS 內讓 Twitch、YouTube、KIC
 
 - 第一次使用時，標題與對應平台名稱完全相符的主站面板預設啟用兩項功能，其他面板預設保持原狀。
 - 「套用」立即儲存並生效。「確定」儲存後關閉。「取消」放棄尚未套用的變更。
-- 設定存於 OBS 外掛設定目錄的 dock-manager/docks.ini，以面板 UUID 和主機名稱識別。儲存後可在同一主機改名，刪除重建面板或更換主機則需重新確認設定。新增的面板若未出現，請先讓 OBS 儲存自訂面板設定並重新啟動。
+- 設定存於 OBS 外掛設定目錄的 obs-browser-dock-manager/docks.ini，以面板 UUID 和主機名稱識別。儲存後可在同一主機改名，刪除重建面板或更換主機則需重新確認設定。新增的面板若未出現，請先讓 OBS 儲存自訂面板設定並重新啟動。
 - 關閉功能時不會主動解除靜音或還原畫質。重新啟用時只對已在播放的元素補套用新開啟的功能。
 
 ## 初始化時機
@@ -47,7 +60,7 @@ node tests/settings.cjs
 node tests/events.cjs
 ```
 
-可用 -CMake 指定 cmake.exe。未提供 -PanelInclude 時會從 OBS GitHub 下載鎖定版本的標頭並以 SHA-256 比對。一般版輸出為 build/lab-OFF/Release/dock-manager.dll。請先在獨立的可攜版 OBS 測試，將 DLL 放到其 obs-plugins/64bit，關閉 OBS 後移除該 DLL 即可停用。
+可用 -CMake 指定 cmake.exe。未提供 -PanelInclude 時會從 OBS GitHub 下載鎖定版本的標頭並以 SHA-256 比對。一般版會執行 CMake install，將外掛暫存於 `build/lab-OFF/plugins/obs-browser-dock-manager/` 並產生 `release/obs-browser-dock-manager-<版本>-windows-x64.zip`。名稱和版本取自 buildspec.json。執行 `./tests/package.ps1` 檢查 ZIP 結構與 DLL。建置不會安裝到系統。
 
 ## 隔離整合測試
 
@@ -55,7 +68,7 @@ node tests/events.cjs
 
 若要加測設定視窗，讓下方測試伺服器及測試版 OBS 都繼承環境變數 DOCK_TEST_SETTINGS=1。此模式採用暫存設定。第 16 秒會自動開啟設定視窗，對 Control 套用靜音，再取消尚未儲存的反向操作。測試結束前須觀察到 Control 維持 720p 並轉為靜音。下表記錄操作設定前的狀態。
 
-1. 使用相同建置指令加上 -Lab。只把 build/lab-ON/Release/dock-manager.dll 放入獨立測試版 OBS 的 obs-plugins/64bit。測試版會顯示三個目標面板並只允許本機測試網域。
+1. 使用相同建置指令加上 -Lab。把 `build/lab-ON/plugins/obs-browser-dock-manager` 整個資料夾複製到獨立測試版 OBS 根目錄下的 `plugins`。測試版不產生發行 ZIP。測試版會顯示三個目標面板並只允許本機測試網域。
 2. 在測試版建立並顯示四個自訂面板，標題依序為 Twitch、YouTube、KICK、Control。網址為 http://127.0.0.1:49377/ 加上對應標題。關閉測試版以保留版面。
 3. 從 repo 執行 node tests/server.cjs，立即以 --portable --multi 啟動測試版 OBS。測試伺服器只監聽本機，30 秒後輸出結果並結束。測試版若繼承 DOCK_TEST_AUTOCLOSE=1，會在載入後 22 秒嘗試關閉。一般版沒有自動關閉邏輯。
 4. 模擬頁使用 canvas.captureStream 建立動態影片，分別測試初次載入、換播放器和重新整理。此測試檢查 muted 屬性和 videoHeight，沒有錄音或測試實際音壓。

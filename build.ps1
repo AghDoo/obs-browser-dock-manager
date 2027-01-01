@@ -19,4 +19,24 @@ $dir = Join-Path $BuildRoot "lab-$mode"
 if ($LASTEXITCODE) { throw 'CMake 設定失敗' }
 & $CMake --build $dir --config Release
 if ($LASTEXITCODE) { throw '編譯失敗' }
-Get-Item "$dir\Release\dock-manager.dll" | Select-Object FullName, Length
+$spec = Get-Content -Raw -LiteralPath "$PSScriptRoot\buildspec.json" | ConvertFrom-Json
+$name = $spec.name
+$prefix = Join-Path $dir 'plugins'
+& $CMake --install $dir --config Release --prefix $prefix
+if ($LASTEXITCODE) { throw '建立外掛目錄失敗' }
+$folder = Join-Path $prefix $name
+$dll = Get-Item -LiteralPath "$folder\$name.dll"
+$dll | Select-Object FullName, Length
+if ($Lab) { return }
+
+# 只封裝一般版 DLL，避免把舊檔或測試檔一起發布。
+$release = New-Item -ItemType Directory -Force -Path "$PSScriptRoot\release"
+$zip = Join-Path $release.FullName "$name-$($spec.version)-windows-x64.zip"
+$stream = [IO.File]::Create($zip)
+try {
+    $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $dll.FullName, "$name/$name.dll") | Out-Null
+    } finally { $archive.Dispose() }
+} finally { $stream.Dispose() }
+Get-Item -LiteralPath $zip | Select-Object FullName, Length
