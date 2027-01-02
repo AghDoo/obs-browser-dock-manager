@@ -6,6 +6,8 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDockWidget>
+#include <QElapsedTimer>
+#include <QRegularExpression>
 #include <QGridLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -104,16 +106,61 @@ QList<Panel> panels()
     return result;
 }
 
+// QCefWidget 只公開標題與 URL 訊號。僅接受固定事件及數字欄位，不記錄原始標題。
+class MediaLog final : public QObject {
+    Q_OBJECT
+    QElapsedTimer window;
+    int count = 0;
+public:
+    explicit MediaLog(QWidget *widget) : QObject(widget)
+    {
+        window.start();
+        if (!connect(widget, SIGNAL(titleChanged(QString)), this, SLOT(receive(QString))))
+            blog(LOG_WARNING, "[obs-browser-dock-manager] 無法接收面板事件");
+    }
+public slots:
+    void receive(const QString &title)
+    {
+        if (!title.startsWith("OBDM|") || title.size() > 160) return;
+        const auto platform = parent()->property("dockManagerPlatform").toString();
+        if (platform.isEmpty()) return;
+        static const QRegularExpression pattern(
+            R"(^OBDM\|([0-9]{1,16})\|([0-9]{1,9})\|([0-9]{1,8})\|(page|video|audio)\|)"
+            R"((ready|reset|catchup|loadstart|emptied|loadedmetadata|play|playing|waiting|pause|ended|error|resize|volumechange|)"
+            R"(mute|skipMute|skipQuality|qualityStart|noGear|menuOpen|noQuality|noOptions|cancelled|selected|failed|limited))"
+            R"(\|([01])\|([0-4])\|([0-9]{1,5})\|([0-9]{1,5})\z)");
+        const auto m = pattern.match(title);
+        if (!m.hasMatch()) return;
+        if (window.elapsed() >= 60000) { window.restart(); count = 0; }
+        if (++count > 120) {
+            if (count == 121) blog(LOG_WARNING, "[obs-browser-dock-manager] %s 暫時限制日誌量", qPrintable(platform));
+            return;
+        }
+        blog(LOG_INFO, "[obs-browser-dock-manager] %s page=%s seq=%s player=%s kind=%s event=%s muted=%s ready=%s height=%s value=%s",
+             qPrintable(platform), qPrintable(m.captured(1)), qPrintable(m.captured(2)),
+             qPrintable(m.captured(3)), qPrintable(m.captured(4)), qPrintable(m.captured(5)),
+             qPrintable(m.captured(6)), qPrintable(m.captured(7)), qPrintable(m.captured(8)), qPrintable(m.captured(9)));
+    }
+};
+
 void configurePanels()
 {
+    const bool logging = QSettings(settingsPath(), QSettings::IniFormat).value("diagnostics", true).toBool();
     for (const auto &panel : panels()) {
         auto *w = panel.widget.data();
         if (!w || (!panel.flags && !w->property("dockManagerActive").toBool())) continue;
-        const QJsonArray args{panel.platform, bool(DOCK_LAB), panel.flags, panel.host};
+        const bool trace = logging && panel.flags && !panel.platform.isEmpty();
+        const QJsonArray args{panel.platform, bool(DOCK_LAB), panel.flags, panel.host, trace};
         const auto key = QJsonDocument(args).toJson(QJsonDocument::Compact);
         if (w->property("dockManagerConfig").toByteArray() == key) continue;
         const auto script = std::string("(") + playerScript + ")(..." + key.toStdString() + ");";
         auto *browser = static_cast<QCefWidget *>(w);
+        w->setProperty("dockManagerPlatform", trace ? panel.platform : QString());
+        if (trace) {
+            if (!w->findChild<MediaLog *>()) new MediaLog(w);
+            blog(LOG_INFO, "[obs-browser-dock-manager] %s event=configure flags=%d",
+                 qPrintable(panel.platform), panel.flags);
+        }
         // CEF 在主文件 OnLoadEnd 執行啟動腳本，已開啟的頁面另套用一次。
         browser->setStartupScript(panel.startup.toStdString() + (panel.flags ? script : ""));
         browser->executeJavaScript(script);
@@ -196,10 +243,14 @@ void showSettings(void *)
     scroll->setWidget(content);
     scroll->setWidgetResizable(true);
     layout->addWidget(scroll);
+    auto *diagnostics = new QCheckBox("將監看面板的播放器事件寫入 OBS 日誌");
+    diagnostics->setChecked(QSettings(settingsPath(), QSettings::IniFormat).value("diagnostics", true).toBool());
+    layout->addWidget(diagnostics);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply);
     layout->addWidget(buttons);
     auto save = [&] {
         QSettings prefs(settingsPath(), QSettings::IniFormat);
+        prefs.setValue("diagnostics", diagnostics->isChecked());
         for (const auto &row : rows) {
             int flags = (row.mute->isChecked() ? Mute : 0) | (row.lowest->isChecked() ? Lowest : 0);
             prefs.setValue(row.panel.id + "/" + row.panel.host, flags);
@@ -276,3 +327,5 @@ void obs_module_unload()
     obs_frontend_remove_event_callback(eventHandler, nullptr);
     delete controller.data();
 }
+
+#include "plugin.moc"

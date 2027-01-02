@@ -24,6 +24,24 @@ DLL 直接放在同名資料夾中，JavaScript 已內嵌，不需要 bin/64bit 
 - 設定存於 OBS 外掛設定目錄的 obs-browser-dock-manager/docks.ini，以面板 UUID 和主機名稱識別。儲存後可在同一主機改名，刪除重建面板或更換主機則需重新確認設定。新增的面板若未出現，請先讓 OBS 儲存自訂面板設定並重新啟動。
 - 關閉功能時不會主動解除靜音或還原畫質。重新啟用時只對已在播放的元素補套用新開啟的功能。
 
+## 診斷直播切換（0.1.1）
+
+在「工具 → 瀏覽器面板管理」勾選「將監看面板的播放器事件寫入 OBS 日誌」並套用。預設開啟，只記錄已啟用靜音或最低畫質的三個支援平台。即使在另一台電腦開台，也會記錄這台電腦面板內的瀏覽器事件，不需要本機執行串流。
+
+開台前先確認每個平台都有 `event=ready`。記下另一台電腦開始直播的時間，等平台自行切換，先別重新整理。可從「說明 → 日誌檔案」查看目前日誌，搜尋 `[obs-browser-dock-manager]`。一般 Windows 版日誌位於 `%APPDATA%\obs-studio\logs`。只分享必要的診斷行，完整 OBS 日誌可能包含其他來源的私人資訊。
+
+| 欄位或事件 | 判讀 |
+|---|---|
+| configure / ready | 外掛送出設定 / 網頁腳本已回報。ready 的 value 為開關位元，1 靜音、2 最低畫質、3 兩者。只有 configure 時，無法確認網頁端是否執行。 |
+| page / seq / player | 文件識別碼、該文件內的事件序號、媒體元素編號。相同 page 下 player 改變代表不同元素，0 代表頁面事件。 |
+| loadstart、emptied、loadedmetadata、play、playing、waiting、pause、ended、error | 主文件的媒體事件。對照開台時間檢查原有播放器有沒有再次發出 playing。腳本注入前的事件無法回溯。 |
+| catchup / reset | 補處理已播放的元素 / 本機 OBS 開始串流而清空初始化紀錄。雙機直播可能沒有 reset。 |
+| mute、volumechange、skipMute、skipQuality | 套用靜音、音量或靜音狀態改變、略過已處理的元素。muted 是元素靜音狀態，ready 是媒體 readyState。 |
+| qualityStart / selected / resize | 開始操作選單 / 點選的解析度記在 value / 當下影片高度記在 height。點選成功不保證實際切換。 |
+| noGear、menuOpen、noQuality、noOptions、cancelled、failed | 找不到設定、選單已展開、找不到畫質項目、無可選解析度、操作中止、例外。 |
+
+診斷透過短暫設定並同步還原網頁標題，將固定格式資料傳給 Qt 的 titleChanged。網站的標題觀察器可能看見變更。外掛不寫入原始標題、網址或聊天內容。每面板每分鐘最多 120 筆，limited 表示該時段已達上限。事件序號缺漏也可能是瀏覽器合併通知。診斷只觀察事件，不改變初始化時機，不新增輪詢。停用診斷不會重置播放器。
+
 ## 初始化時機
 
 兩項功能共用主文件上的一個 `playing` 事件監聽器。每個面板以兩個 WeakSet 分別記錄已處理靜音及已嘗試選擇畫質的元素。
@@ -58,11 +76,14 @@ DLL 直接放在同名資料夾中，JavaScript 已內嵌，不需要 bin/64bit 
 node tests/scope.cjs
 node tests/settings.cjs
 node tests/events.cjs
+node tests/diagnostics.cjs
 ```
 
 可用 -CMake 指定 cmake.exe。未提供 -PanelInclude 時會從 OBS GitHub 下載鎖定版本的標頭並以 SHA-256 比對。一般版會執行 CMake install，將外掛暫存於 `build/lab-OFF/plugins/obs-browser-dock-manager/` 並產生 `release/obs-browser-dock-manager-<版本>-windows-x64.zip`。名稱和版本取自 buildspec.json。執行 `./tests/package.ps1` 檢查 ZIP 結構與 DLL。建置不會安裝到系統。
 
 ## 隔離整合測試
+
+在啟用 DOCK_TEST_STREAM=1 的完整測試結束後，執行 `node tests/check-log.cjs "<該次可攜版 OBS 日誌路徑>"` 可檢查三個模擬頁的事件序號、播放器替換、開台重置和解析度。
 
 模擬頁會在同一播放器取消靜音、切回 720p 並暫停後繼續，確認選單只開啟一次。另可讓測試伺服器和測試版 OBS 同時繼承 DOCK_TEST_STREAM=1，第 13 秒直接呼叫外掛的串流開始事件處理函式，不發起直播。驗證重置當下仍保持手動設定，再次播放時才重新初始化一次。
 
